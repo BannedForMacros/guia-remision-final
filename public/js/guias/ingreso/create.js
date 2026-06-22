@@ -847,5 +847,5 @@ $(document).on('click', '.radio_relacion_doc', function(event) {
   // event.preventDefault();
   /* Act on the event */
   updateLocalStorage();
-
+// IMPLEMTNACION DE MEJORAS PARA EL SWEET ALER
 });
