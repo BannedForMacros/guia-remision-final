@@ -212,8 +212,9 @@ class GuiaIngresoController extends Controller
         return response()->json(['options' => $options]);
     }
 
-    public function agregarItem(Request $request)
+public function agregarItem(Request $request)
     {
+        $tipo_igv = (int) ($request->post('tipo_igv') ?? 0);
         $producto_id = $request->post('producto_id');
         $codigo_barra = $request->post('codigo_barra');
         $cod_plu = $request->post('cod_plu');
@@ -224,9 +225,28 @@ class GuiaIngresoController extends Controller
         $cod_unidad = $request->post('cod_unidad') ?? 9;
         $desc_unidad_medida = $request->post('desc_unidad_medida') ?? '';
         $sigla_umfe = $request->post('sigla_umfe') ?? '';
-        $costo_articulo = number_format($request->post('costo_articulo'),2) ?? 0;
+        
+        // Obtenemos el costo raw (sin formato de miles) para cálculos
+        $costo_raw = $request->post('costo_articulo'); 
+        $costo_articulo = number_format((float)$costo_raw, 2, '.', '') ?? 0.00;
 
-        // $cantidad = $request->post('cantidad');
+        // --- NUEVO: Capturar el precio visual (Costo) enviado por JS ---
+        $precio_visual = $request->post('precio_visual');
+
+        // Lógica de respaldo: Si por alguna razón no llega precio_visual, tratamos de usar el costo
+        if (empty($precio_visual)) {
+             if ($costo_raw > 0) {
+                 $precio_visual = $costo_raw;
+             } else {
+                 $precio_visual = $precio_publico;
+             }
+        }
+        // ---------------------------------------------------------------
+        $costo_sin_igv = (float) $precio_visual;
+        $costo_sin_igv = round($costo_sin_igv, 2);
+
+        $costo_con_igv = round($costo_sin_igv * 1.18, 2);
+
         $cantidad = 1;
         $base_clalculo = $request->post('base_calculo');
 
@@ -252,25 +272,41 @@ class GuiaIngresoController extends Controller
 
         if ($procede == true) {
 
-            // $unidad = "UNI";
             $unidad = $desc_unidad_medida;
             $inputCantidad = "<input type='number' class='form-control form-control-sm input_cantidad_tr' name='cantidad' value='{$cantidad}'></input>";
             $inputPorcentajeDescuento = "<input class='form-control form-control-sm input_porcentaje_descuento_tr' name='porcentaje_descuento' value='0'></input>";
             $inputDescuento = "<input type='hidden' name='monto_descuento' value='0'></input>";
-            $importe = $cantidad * $precio_publico;
-            $span_precio = $precio_publico;
+            
+            // --- ACTUALIZACIÓN DE CÁLCULO USANDO EL COSTO (PRECIO VISUAL) ---
+            
+            // Usamos el precio visual (Costo) como base
+            $span_precio = $precio_visual;
+            
+            // Calculamos el importe con el precio visual
+            $importe = round(($cantidad * $span_precio), 2);
 
-            if ($base_clalculo == 1) {
-                $span_precio = $precio_sin_igv;
-                $importe = $cantidad * $precio_sin_igv;
-            }
+            /* NOTA: Comenté esta sección porque para Guía de Ingreso (Compras) 
+               generalmente queremos ver el Costo Directo ($precio_visual), 
+               no el precio de venta sin IGV.
+               Si necesitas reactivarlo, asegúrate de que no sobrescriba tu costo.
+            */
+            // if ($base_clalculo == 1) {
+            //    $span_precio = $precio_sin_igv;
+            //    $importe = $cantidad * $precio_sin_igv;
+            // }
 
+            // Formateamos para visualización limpia
+            // $span_precio = number_format($span_precio, 2); // Opcional, si quieres ver comas
 
             $tr = "
                 <tr
+                    data-tipo_igv='{$tipo_igv}'
+
                     data-producto_id = '{$producto_id}'
-                    data-precio_unitario = {$precio_publico}
-                    data-precio_publico = {$precio_publico}
+                    
+                    data-precio_unitario = '{$span_precio}' 
+                    
+                    data-precio_publico = '{$precio_publico}'
                     data-precio_sin_igv='{$precio_sin_igv}'
                     data-descripcion = '{$descripcion}'
                     data-codigo = '{$cod_plu}'
@@ -280,16 +316,21 @@ class GuiaIngresoController extends Controller
                     data-desc_unidad_medida = '{$desc_unidad_medida}'
                     data-sigla_umfe = '{$sigla_umfe}'
                     data-costo_articulo = '{$costo_articulo}'
-
+                    data-costo_con_igv = '{$costo_con_igv}'
+                    data-costo_sin_igv = '{$costo_sin_igv}'
                 >
                     <td class='align-middle'>{$codigo_barra}</td>
                     <td class='align-middle'>{$producto_id}</td>
                     <td class='align-middle'>{$cod_plu}</td>
                     <td class='align-middle'>{$descripcion}</td>
+                    
                     <td class='align-middle'><span name='span_precio'>{$span_precio}</span></td>
+                    
                     <td class='align-middle'>{$inputCantidad}</td>
                     <td class='align-middle'>{$unidad}</td>
+                    
                     <td class='align-middle'><span name='span_importe'>{$importe}</span></td>
+                    
                     <td class='align-middle'>{$inputPorcentajeDescuento} {$inputDescuento}</td>
                     <td class='align-middle' style='text-align:center'>
                         <input class='bonificacion' type='checkbox' name='bonificacion' >
@@ -370,56 +411,80 @@ class GuiaIngresoController extends Controller
         $items = array();
         foreach ($listArticulos as $item) {
             $stock = $item->stock ?? 0;
-            $items[] = (object) array('id' => $item->codArticulo, 'text' => "[{$item->codBarra}] {$item->nombreArticulo}", 'codigo_barra' => $item->codBarra, 'descripcion' => $item->nombreArticulo, 'precio_publico' => $item->precioPublico, 'precio_sin_igv' => $item->precioSinIGV, 'peso' => $item->peso ?? 0, 'cod_unidad' => $item->codUnidad, 'desc_unidad_medida' => $item->descUnidadMedida ?? '', 'sigla_umfe' => $item->siglaUMFE ?? '', 'costo_articulo' => $item->costoArticulo );
+            $items[] = (object) array('id' => $item->codArticulo, 'text' => "[{$item->codBarra}] {$item->nombreArticulo}", 'codigo_barra' => $item->codBarra, 'descripcion' => $item->nombreArticulo, 'precio_publico' => $item->precioPublico, 'precio_sin_igv' => $item->precioSinIGV, 'peso' => $item->peso ?? 0, 'cod_unidad' => $item->codUnidad, 'desc_unidad_medida' => $item->descUnidadMedida ?? '', 'sigla_umfe' => $item->siglaUMFE ?? '', 'costo_articulo' => $item->costoArticulo, 'tipo_igv' => $item->tipoIgv ?? 0, );
         }
 
         return response()->json(['items' => $items]);
     }
 
-    public function buscarArticuloBarra(Request $request)
-    {
-        $api_datos = Parametro::find(6)->valor;
+public function buscarArticuloBarra(Request $request)
+{
+    $api_datos = Parametro::find(6)->valor;
 
-        $valor = trim($request->get('producto_valor'));
-        $tipoconsulta = $request->post('tipo');
-        $codestacion = $request->get('codestacion');
-        $codalmacen = $request->get('codalmacen');
-        $codlistaprecio = $request->get('codlistaprecio');
+    $valor = trim($request->get('producto_valor'));
+    $tipoconsulta = $request->post('tipo');
+    $codestacion = $request->get('codestacion');
+    $codalmacen = $request->get('codalmacen');
+    $codlistaprecio = $request->get('codlistaprecio');
 
-        $procede = true;
-        $msj = "Articulo encontrado";
-        $msj_tipo = "success";
-        $log = "";
+    $procede = true;
+    $msj = "Articulo encontrado";
+    $msj_tipo = "success";
+    $log = "";
+    $getArticulo = null;
 
-        try {
-            $getArticulo = Http::post("{$api_datos}/ObtenerArticulo", 
-            ['valor' => $valor, 'tipoconsulta' => 1, 'codestacion' => $codestacion, 'codalmacen' => $codalmacen, 'codlistaprecio' => $codlistaprecio])->object()->articulos;
-            
-        } catch (Exception $e) {
-            $procede = false;
-            $msj = "Ocurrio un problema al buscar";
-            $msj_tipo = "error";
-            $log = "{$e}";
-        }
+    try {
+        $responseArticulos = Http::post("{$api_datos}/ObtenerArticulo", [
+            'valor' => $valor, 
+            'tipoconsulta' => 1, 
+            'codestacion' => $codestacion, 
+            'codalmacen' => $codalmacen, 
+            'codlistaprecio' => $codlistaprecio
+        ])->object()->articulos;
         
-        if ($procede == true) {
-            // dd(count($getArticulo));
-            if (count($getArticulo) == 0) {
-                $procede = false;
-                $msj = "Arcitulo no encontrado";
-                $msj_tipo = "error";
-                
-            }else{
-                $getArticulo = $getArticulo[0];
-            }
-            
-        }
-        // $getArticulo = $listArticulos;
-        // dd($getArticulo);
-
-        // return response()->json(['getArticulo' => $getArticulo, '']);
-        return response()->json(['procede' => $procede, 'msj' => $msj, 'msj_tipo' => $msj_tipo, 'log' => $log, 'getArticulo' => $getArticulo]);
+    } catch (Exception $e) {
+        $procede = false;
+        $msj = "Ocurrió un problema al buscar";
+        $msj_tipo = "error";
+        $log = "{$e}";
+        $responseArticulos = [];
     }
+    
+    if ($procede == true) {
+        if (count($responseArticulos) == 0) {
+            $procede = false;
+            $msj = "Artículo no encontrado";
+            $msj_tipo = "error";
+        } else {
+            // Obtener el primer artículo del array
+            $articuloRaw = $responseArticulos[0];
+            
+            // 🔥 MAPEAR EL OBJETO CON LOS MISMOS NOMBRES QUE USA listarArticulos()
+            $getArticulo = (object) [
+                'codArticulo'       => $articuloRaw->codArticulo,
+                'codBarra'          => $articuloRaw->codBarra,
+                'nombreArticulo'    => $articuloRaw->nombreArticulo,
+                'precioPublico'     => $articuloRaw->precioPublico,
+                'precioSinIGV'      => $articuloRaw->precioSinIGV,
+                'peso'              => $articuloRaw->peso ?? 0,
+                'codUnidad'         => $articuloRaw->codUnidad,
+                'descUnidadMedida'  => $articuloRaw->descUnidadMedida ?? '',
+                'siglaUMFE'         => $articuloRaw->siglaUMFE ?? '',
+                'costo_articulo'    => $articuloRaw->costoArticulo,  // ✅ Conversión de camelCase a snake_case
+                'tipo_igv'          => $articuloRaw->tipoIgv ?? 0,   // ✅ Conversión de camelCase a snake_case
+                'afecto'            => $articuloRaw->afecto ?? 1,    // Por si lo necesitas
+            ];
+        }
+    }
+
+    return response()->json([
+        'procede'      => $procede, 
+        'msj'          => $msj, 
+        'msj_tipo'     => $msj_tipo, 
+        'log'          => $log, 
+        'getArticulo'  => $getArticulo
+    ]);
+}
 
     /**
      * Store a newly created resource in storage.
@@ -906,7 +971,7 @@ class GuiaIngresoController extends Controller
 
     }
     
-    public function storeDataMart(Request $request)
+public function storeDataMart(Request $request)
     {
         $api_datos = Parametro::find(6)->valor;
         $panel_origen = $request->post('panel_origen');
@@ -933,11 +998,12 @@ class GuiaIngresoController extends Controller
 
         $detalle = GuiaIngresoDetalle::where('guia_ingreso_id', $guia->id)->get();
         
-        $articulosConsignados = []; 
-        $body_detalle = []; 
+        $articulosConsignados = [];
+        $body_detalle = [];
+        $maestrosActualizados = 0; // filas del MaestroArticulo actualizadas (para el SweetAlert)
 
         // ============================================================
-        // PASO 1: IDENTIFICAR artículos consignados ANTES de armar body
+        // PASO 1: IDENTIFICAR artículos consignados
         // ============================================================
         foreach ($detalle as $item) {
             if (($item->es_consignado ?? 0) == 1) {
@@ -946,39 +1012,46 @@ class GuiaIngresoController extends Controller
         }
 
         // ============================================================
-        // PASO 2: ACTUALIZAR MaestroArticulo EN SQL SERVER **PRIMERO**
+        // PASO 2: (MOVIDO) La actualización de MaestroArticulo se hace
+        // AHORA DESPUÉS de la API (ver PASO 5.5). Antes corría aquí, ANTES
+        // del SP InsertarGuiasOdooDmk, y el SP pisaba 'consignacion' por
+        // timing — el mismo problema que ya se resolvió para el detalle.
         // ============================================================
-        if (!empty($articulosConsignados)) {
-            Log::info("PASO PREVIO: Actualizando consignados en SQL Server", $articulosConsignados);
-            
-            $actualizacionExitosa = $this->actualizarConsignadosDirecto($articulosConsignados, 1);
-            
-            if (!$actualizacionExitosa) {
-                return response()->json([
-                    'procede' => false,
-                    'msj' => 'Error crítico: No se pudieron actualizar los productos consignados en SQL Server',
-                    'msj_tipo' => 'error',
-                    'log' => 'Fallo en actualizarConsignadosDirecto()'
-                ]);
-            }
-            
-            Log::info("✓ Consignados actualizados correctamente en SQL Server");
-        }
 
         // ============================================================
-        // PASO 3: AHORA SÍ armar el body_detalle
+        // PASO 3: ARMAR BODY DETALLE (CON CORRECCIÓN DE IGV Y 4 DECIMALES)
         // ============================================================
+        // Tu base de datos SQL Server soporta 5 decimales en Precio y 7 en Importe.
+        // Usaremos 4 decimales para máxima precisión matemática.
         foreach ($detalle as $item) {
+            
+            // Convertimos a float para asegurar que sea número
+            $precioBase = floatval($item->precio);
+            $importeBase = floatval($item->importe);
+
+            // LÓGICA MATEMÁTICA:
+            // 1. Multiplicamos por 1.18 para agregar el IGV (DataMarket lo espera así).
+            // 2. Redondeamos a 4 decimales para evitar pérdida de centavos en la división inversa.
+            // Ejemplo: 30.47 * 1.18 = 35.9546
+            $precioConIgv = round($precioBase * 1.18, 4);
+            $importeConIgv = round($importeBase * 1.18, 4);
+
             $body_detalle[] = array(
                 "anioGuia" => $anio,
                 "cantidad" => $item->cantidad,
                 "codArticulo" => $item->codarticulo,
                 "estadoProceso" => "0",
-                "importeDetalle" => $item->importe,
-                "item" => 1,
+                
+                // Enviamos "35.9546"
+                "importeDetalle" => number_format($importeConIgv, 4, '.', ''),
+                
+                "item" => 1, 
                 "numSerie" => $guia->serie,
                 "numeroGuia" => $guia->numero,
-                "precio" => $item->precio,
+                
+                // Enviamos "35.9546"
+                "precio" => number_format($precioConIgv, 4, '.', ''),
+                
                 "tipoGuia" => "N",
                 "unidadMedida" => $item->cod_unidad ?? 1,
             );
@@ -1000,7 +1073,9 @@ class GuiaIngresoController extends Controller
             "codtrabajador" => $guia->vendedor_id,
             "comentario" => $guia->comentario,
             "descuento" => $guia->monto_descuento,
-            "detalle" => $body_detalle,
+            
+            "detalle" => $body_detalle, // <--- Aquí va el array corregido
+            
             "direccionllegada" => null,
             "direccionpartida" => null,
             "dnichofer" => null,
@@ -1019,7 +1094,7 @@ class GuiaIngresoController extends Controller
             "rucTransportista" => null,
             "tipoGuia" => "N",
             "tipoOperacion" => $guia->tipo_operacion_id,
-            "tipomonda" => 1,
+            "tipomonda" => $guia->divisa_id, 
             "totalVenta" => $guia->total_venta,
             "ubigeollegada" => null,
             "ubigeopartida" => null,
@@ -1049,6 +1124,38 @@ class GuiaIngresoController extends Controller
         }
 
         // ============================================================
+        // PASO 5.5: Re-aplicar consignados DESPUÉS de la API (Laravel manda)
+        // El SP InsertarGuiasOdooDmk pisa los flags de consignación por timing,
+        // así que actualizamos MaestroArticulo y DetalleGuiaRemision AQUÍ,
+        // después de que el SP ya insertó la guía.
+        // ============================================================
+        if ($procede == true) {
+
+            // (a) MaestroArticulo: ahora SÍ después del SP, para que no lo pise
+            if (!empty($articulosConsignados)) {
+                Log::info("PASO 5.5(a): Re-actualizando consignados en MaestroArticulo (post-API)", $articulosConsignados);
+                $resMaestro = $this->actualizarConsignadosDirecto($articulosConsignados, 1);
+                if ($resMaestro === false) {
+                    Log::warning("DataMart Ingreso {$guia->serie}-{$guia->numero}: MaestroArticulo NO se actualizó (error de conexión/driver).");
+                } else {
+                    $maestrosActualizados = $resMaestro; // nº de filas realmente actualizadas
+                }
+            }
+
+            // (b) DetalleGuiaRemision: sincronizar esconsignado (como ya estaba)
+            $resDetalle = $this->sincronizarConsignadoEnDetalle(
+                $anio,
+                $guia->serie,
+                $guia->numero,
+                'N', // N = Ingreso
+                $detalle
+            );
+            if (!$resDetalle['ok']) {
+                Log::warning("DataMart Ingreso {$guia->serie}-{$guia->numero}: esconsignado no se sincronizó. " . json_encode($resDetalle));
+            }
+        }
+
+        // ============================================================
         // PASO 6: Actualizar estado local
         // ============================================================
         if ($procede == true) {
@@ -1072,10 +1179,12 @@ class GuiaIngresoController extends Controller
         }
 
         return response()->json([
-            'procede' => $procede, 
-            'msj' => $msj, 
-            'msj_tipo' => $msj_tipo, 
-            'log' => $log
+            'procede' => $procede,
+            'msj' => $msj,
+            'msj_tipo' => $msj_tipo,
+            'log' => $log,
+            'consignados_enviados' => count($articulosConsignados),
+            'maestros_actualizados' => $maestrosActualizados
         ]);
     }
 
@@ -1384,18 +1493,106 @@ class GuiaIngresoController extends Controller
         }
 
         try {
-            // Usamos la conexión directa 'sqlsrv' configurada anteriormente
-            DB::connection('sqlsrv')
-                ->table('MaestroArticulo')
+            $conn = DB::connection('sqlsrv');
+            $dbName = $conn->getDatabaseName();
+
+            // Diagnóstico: ¿cuántos de esos CodArticulo existen realmente en el maestro?
+            $existentes = $conn->table('MaestroArticulo')
+                ->whereIn('CodArticulo', $codArticulos)
+                ->count();
+
+            Log::info("SQLSERVER[maestro] BD='{$dbName}' | a actualizar=" . json_encode($codArticulos)
+                . " | encontrados en MaestroArticulo={$existentes}/" . count($codArticulos)
+                . " | valor consignacion={$valorConsignado}");
+
+            // update() devuelve el número de filas afectadas
+            $afectados = $conn->table('MaestroArticulo')
                 ->whereIn('CodArticulo', $codArticulos) // whereIn es optimo para arrays
                 ->update(['consignacion' => $valorConsignado]);
 
-            Log::info("SQLSERVER: Actualizados artículos " . json_encode($codArticulos) . " a consignación: $valorConsignado");
-            return true;
+            if ($afectados === 0) {
+                // El UPDATE corrió sin error pero NO tocó ninguna fila:
+                // esto es lo que hace que "no se actualice" sin lanzar excepción.
+                Log::warning("SQLSERVER[maestro] ⚠️ UPDATE afectó 0 filas. Los CodArticulo "
+                    . json_encode($codArticulos) . " no coinciden con MaestroArticulo (¿tipo/formato/base distinta?).");
+            } else {
+                Log::info("SQLSERVER[maestro] ✓ Consignación actualizada: filas_afectadas={$afectados}");
+            }
+
+            return $afectados; // nº de filas del maestro realmente actualizadas
 
         } catch (\Exception $e) {
-            Log::error("SQLSERVER Error actualizando consignados: " . $e->getMessage());
+            Log::error("SQLSERVER[maestro] Error actualizando consignados: " . $e->getMessage());
             return false;
+        }
+    }
+
+
+    /**
+     * Sincroniza el flag esconsignado en DetalleGuiaRemision (SQL Server)
+     * según el flag es_consignado de cada ítem en MySQL.
+     *
+     * Se llama DESPUÉS del POST a /InsertGuiaDMK, así Laravel queda como fuente
+     * de verdad y no depende de que el SP propague consignacion -> esconsignado
+     * (cosa que falla por timing, porque el SP solo inserta una vez por guía).
+     */
+    private function sincronizarConsignadoEnDetalle($anio, $serie, $numero, $tipoGuia, $detalle)
+    {
+        try {
+            $codConsignados = [];
+            $codNoConsignados = [];
+
+            foreach ($detalle as $item) {
+                $cod = trim((string)$item->codarticulo);
+                if ($cod === '') {
+                    continue;
+                }
+                if (($item->es_consignado ?? 0) == 1) {
+                    $codConsignados[] = $cod;
+                } else {
+                    $codNoConsignados[] = $cod;
+                }
+            }
+
+            $codConsignados = array_values(array_unique($codConsignados));
+            $codNoConsignados = array_values(array_unique($codNoConsignados));
+
+            $afectados1 = 0;
+            $afectados0 = 0;
+
+            if (!empty($codConsignados)) {
+                $afectados1 = DB::connection('sqlsrv')
+                    ->table('db_travel.dbo.DetalleGuiaRemision')
+                    ->where('AnioGuiaRemision', $anio)
+                    ->where('NumSerie', $serie)
+                    ->where('NumeroGuia', $numero)
+                    ->where('TipoGuia', $tipoGuia)
+                    ->whereIn('CodArticulo', $codConsignados)
+                    ->update(['esconsignado' => 1]);
+            }
+
+            if (!empty($codNoConsignados)) {
+                $afectados0 = DB::connection('sqlsrv')
+                    ->table('db_travel.dbo.DetalleGuiaRemision')
+                    ->where('AnioGuiaRemision', $anio)
+                    ->where('NumSerie', $serie)
+                    ->where('NumeroGuia', $numero)
+                    ->where('TipoGuia', $tipoGuia)
+                    ->whereIn('CodArticulo', $codNoConsignados)
+                    ->update(['esconsignado' => 0]);
+            }
+
+            Log::info("DetalleGuiaRemision esconsignado sincronizado: guia={$serie}-{$numero} tipo={$tipoGuia} anio={$anio}, consignados_afectados={$afectados1}, no_consignados_afectados={$afectados0}");
+
+            return [
+                'ok' => true,
+                'consignados' => $afectados1,
+                'no_consignados' => $afectados0,
+            ];
+
+        } catch (\Exception $e) {
+            Log::error("Error sincronizando esconsignado en DetalleGuiaRemision: " . $e->getMessage());
+            return ['ok' => false, 'msj' => $e->getMessage()];
         }
     }
 

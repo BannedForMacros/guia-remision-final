@@ -187,7 +187,7 @@
         </tr>
         <tr>
           <td style="width: 36rem"><b>Fecha Emision:</b>
-            {{ $carbon::parse($documento->fecha_hora_emision)->format('d/m/Y H:i:s') }}</td>
+            {{ $carbon::parse($documento->fecha_emision)->format('d/m/Y') }}</td>
           <td><b>Direccion:</b> {{ $documento->cliente_direccion }}</td>
         </tr>
         <tr>
