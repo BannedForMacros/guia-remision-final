@@ -127,7 +127,10 @@
     <table style="margin-top: -6.5rem; width: 100%">
       <tr>
         <td style="text-align: center; width: 32rem;">
-          <img src={{ url('img/logo.png') }} class="logo floatLeft" width="230">
+          @php($empresaLogo = \App\Support\Empresa::logoPath())
+          @if($empresaLogo)
+          <img src="{{ $empresaLogo }}" class="logo floatLeft" width="230">
+          @endif
           <table class="table_rounded" style="width: 100%; height: 5rem; font-size: 10px">
             <tbody>
               <tr>

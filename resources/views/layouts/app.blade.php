@@ -75,6 +75,7 @@
               </a>
               <div class="dropdown-menu" aria-labelledby="navbarDropdown">
                 <a class="dropdown-item" href="{{ route('empleados.index') }}">Empleados</a>
+                <a class="dropdown-item" href="{{ route('configuracion.empresa') }}">Configuración de Empresa</a>
               </div>
                   
             </li>

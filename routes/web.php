@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ConfiguracionController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\Guia\GuiaIngresoController;
 use App\Http\Controllers\Guia\GuiaSalidaController;
@@ -37,6 +38,13 @@ Route::get('/', function () {
 
 
 Auth::routes();
+
+// Configuración de Empresa (logo + datos)
+Route::controller(ConfiguracionController::class)->middleware('auth')->group(function () {
+    Route::get('configuracion/empresa', 'empresa')->name('configuracion.empresa');
+    Route::post('configuracion/empresa', 'empresaUpdate')->name('configuracion.empresa.update');
+    Route::post('configuracion/empresa/logo/eliminar', 'empresaLogoEliminar')->name('configuracion.empresa.logo.eliminar');
+});
 
 Route::get('/home', [App\Http\Controllers\HomeController::class, 'index'])->name('home');
 
