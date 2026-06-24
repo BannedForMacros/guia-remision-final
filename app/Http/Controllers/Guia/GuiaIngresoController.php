@@ -855,7 +855,11 @@ public function buscarArticuloBarra(Request $request)
                     $guiaDetalle->costo_total = $costo_total;
 
                     // <--- NUEVO: Guardar el flag consignado en el detalle
-                    $guiaDetalle->es_consignado = $item->es_consignado ?? 0; 
+                    // Solo si el cliente usa consignados (la columna es_consignado puede
+                    // no existir en clientes que no la usan). Apagado por defecto.
+                    if (config('consignados.enabled')) {
+                        $guiaDetalle->es_consignado = $item->es_consignado ?? 0;
+                    }
 
                     // --- AGREGA ESTO JUSTO ANTES DEL SAVE() ---
                     Log::info("STORE LOCAL - Guardando item detalle [{$item->codarticulo}]:", $guiaDetalle->toArray());
@@ -1128,8 +1132,13 @@ public function storeDataMart(Request $request)
         // El SP InsertarGuiasOdooDmk pisa los flags de consignación por timing,
         // así que actualizamos MaestroArticulo y DetalleGuiaRemision AQUÍ,
         // después de que el SP ya insertó la guía.
+        //
+        // NOTA: Este bloque toca columnas de SQL Server (MaestroArticulo.consignacion
+        // y DetalleGuiaRemision.esconsignado) que solo existen en clientes que usan
+        // consignados. Por eso está protegido por el flag config('consignados.enabled')
+        // (CONSIGNADOS_ENABLED en .env). Apagado por defecto -> no toca SQL Server.
         // ============================================================
-        if ($procede == true) {
+        if ($procede == true && config('consignados.enabled')) {
 
             // (a) MaestroArticulo: ahora SÍ después del SP, para que no lo pise
             if (!empty($articulosConsignados)) {

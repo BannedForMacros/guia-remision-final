@@ -589,8 +589,8 @@ var storeDataMart = function(formData){
     beforeSend: function(){
       // Pantalla de carga: avisa que se están colocando/actualizando los maestros de artículos
       Swal.fire({
-        title: 'Actualizando maestro de artículos...',
-        html: 'Registrando la guía y colocando los productos consignados en SQL Server.<br>Por favor espere.',
+        title: 'Registrando guía...',
+        html: 'Registrando la guía en SQL Server.<br>Por favor espere.',
         allowOutsideClick: false,
         allowEscapeKey: false,
         didOpen: function(){ Swal.showLoading(); }
